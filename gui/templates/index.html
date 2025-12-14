@@ -1,0 +1,1662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OS Synchronization Demonstrator - Interactive Dashboard</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        header {
+            background: white;
+            border-radius: 15px;
+            padding: 30px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            text-align: center;
+        }
+
+        h1 {
+            color: #667eea;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            color: #666;
+            font-size: 1.1em;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 20px;
+        }
+
+        button {
+            padding: 12px 30px;
+            font-size: 16px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 600;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+
+        .start-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .start-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .stop-btn {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+
+        .stop-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(245, 87, 108, 0.4);
+        }
+
+        .stop-btn:disabled, .start-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-left: 10px;
+            animation: pulse 2s infinite;
+        }
+
+        .status-running {
+            background: #4CAF50;
+        }
+
+        .status-stopped {
+            background: #999;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            transition: transform 0.3s;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+        }
+
+        .card-title {
+            font-size: 1.5em;
+            color: #667eea;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card-icon {
+            font-size: 1.8em;
+        }
+
+        /* Producer-Consumer Styles */
+        .buffer-container {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+            justify-content: center;
+        }
+
+        .buffer-slot {
+            width: 60px;
+            height: 60px;
+            border: 3px solid #667eea;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2em;
+            font-weight: bold;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            transition: all 0.3s;
+        }
+
+        .buffer-slot.filled {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            transform: scale(1.1);
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .stat-item {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .stat-label {
+            font-size: 0.9em;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        /* Reader-Writer Styles */
+        .rw-container {
+            display: flex;
+            gap: 30px;
+            margin-top: 20px;
+        }
+
+        .readers, .writers {
+            flex: 1;
+        }
+
+        .entity {
+            background: #f8f9fa;
+            padding: 12px;
+            margin: 10px 0;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s;
+        }
+
+        .entity.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            transform: scale(1.05);
+        }
+
+        .entity-icon {
+            font-size: 1.5em;
+        }
+
+        .shared-data {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            margin: 20px 0;
+            font-size: 2em;
+            font-weight: bold;
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        /* Dining Philosophers Styles */
+        .table-container {
+            position: relative;
+            width: 350px;
+            height: 350px;
+            margin: 30px auto;
+        }
+
+        .table-center {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 120px;
+            height: 120px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .philosopher {
+            position: absolute;
+            width: 70px;
+            height: 70px;
+            border-radius: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 2em;
+            transition: all 0.3s;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+        }
+
+        .philosopher.thinking {
+            background: linear-gradient(135deg, #89f7fe 0%, #66a6ff 100%);
+        }
+
+        .philosopher.hungry {
+            background: linear-gradient(135deg, #ffd89b 0%, #ff6b6b 100%);
+            animation: shake 0.5s infinite;
+        }
+
+        .philosopher.eating {
+            background: linear-gradient(135deg, #a8e063 0%, #56ab2f 100%);
+            animation: bounce 0.5s infinite;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-3px); }
+            75% { transform: translateX(3px); }
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+
+        .philosopher-label {
+            position: absolute;
+            bottom: -25px;
+            font-size: 0.4em;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+
+        .fork {
+            position: absolute;
+            font-size: 1.5em;
+            transition: all 0.3s;
+        }
+
+        .fork.taken {
+            opacity: 0.3;
+        }
+
+        /* Scheduler & Supervisor */
+        .process-list {
+            margin-top: 15px;
+        }
+
+        .process-item {
+            background: #f8f9fa;
+            padding: 12px;
+            margin: 8px 0;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+
+        .process-item.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-left-color: #ffd89b;
+        }
+
+        /* Logs Panel */
+        .logs-panel {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            border-radius: 15px;
+            padding: 20px;
+            margin-top: 20px;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .log-entry {
+            padding: 5px;
+            margin: 3px 0;
+            border-left: 3px solid #667eea;
+            padding-left: 10px;
+        }
+
+        .log-entry.error {
+            border-left-color: #f5576c;
+            color: #ff6b6b;
+        }
+
+        .log-entry.warning {
+            border-left-color: #ffd89b;
+            color: #ffd89b;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+            
+            h1 {
+                font-size: 1.8em;
+            }
+            
+            .rw-container {
+                flex-direction: column;
+            }
+        }
+
+        /* Legend */
+        .legend {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9em;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+        }
+
+        /* Menu Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            backdrop-filter: blur(5px);
+        }
+
+        .modal {
+            background: white;
+            border-radius: 12px;
+            padding: 18px;
+            max-width: 480px;
+            width: 90%;
+            box-shadow: 0 12px 30px rgba(0,0,0,0.18);
+            animation: slideIn 0.25s ease-out;
+            position: relative;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateY(-50px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .modal-title {
+            font-size: 1.3em;
+            color: #667eea;
+            margin-bottom: 6px;
+            text-align: center;
+        }
+
+        .modal-subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 14px;
+            font-size: 0.95em;
+        }
+
+        .menu-options {
+            display: grid;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+
+        .menu-option {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            border: 2px solid transparent;
+            border-radius: 10px;
+            padding: 12px;
+            cursor: pointer;
+            transition: all 0.25s;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .menu-option:hover {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            transform: translateY(-3px);
+            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .menu-option.selected {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-color: #ffd89b;
+        }
+
+        .option-icon {
+            font-size: 1.4em;
+        }
+
+        .option-content {
+            flex: 1;
+        }
+
+        .option-title {
+            font-size: 1em;
+            font-weight: 700;
+            margin-bottom: 3px;
+        }
+
+        .option-description {
+            font-size: 0.85em;
+            opacity: 0.95;
+        }
+
+        .settings-section {
+            background: #f8f9fa;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .settings-title {
+            font-weight: bold;
+            margin-bottom: 15px;
+            color: #667eea;
+        }
+
+        .setting-item {
+            margin-bottom: 15px;
+        }
+
+        .setting-label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            height: 8px;
+            border-radius: 5px;
+            background: #ddd;
+            outline: none;
+            appearance: none;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            border: none;
+        }
+
+        .value-display {
+            display: inline-block;
+            background: #667eea;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 15px;
+            font-size: 0.9em;
+            font-weight: bold;
+            margin-left: 10px;
+        }
+
+        .modal-buttons {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+        }
+
+        .modal-btn {
+            padding: 10px 24px;
+            font-size: 0.95em;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+
+        .modal-btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .modal-btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .modal-btn-secondary {
+            background: #f8f9fa;
+            color: #333;
+        }
+
+        .modal-btn-secondary:hover {
+            background: #e9ecef;
+        }
+
+        .modal-close {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            width: 32px;
+            height: 32px;
+            border: none;
+            background: #f8f9fa;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5em;
+            color: #666;
+            transition: all 0.2s;
+            font-weight: bold;
+            line-height: 1;
+            z-index: 10;
+            padding: 0;
+        }
+
+        .modal-close:hover {
+            background: #ff6b6b;
+            color: white;
+            transform: rotate(90deg);
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        /* Summary Modal */
+        .summary-modal {
+            background: white;
+            border-radius: 12px;
+            padding: 25px;
+            max-width: 600px;
+            width: 90%;
+            box-shadow: 0 12px 30px rgba(0,0,0,0.18);
+            animation: slideIn 0.25s ease-out;
+            position: relative;
+        }
+
+        .summary-title {
+            font-size: 1.8em;
+            color: #667eea;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+
+        .summary-subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 25px;
+            font-size: 1em;
+        }
+
+        .summary-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .summary-stat-card {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        .summary-stat-label {
+            font-size: 0.9em;
+            color: #666;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+
+        .summary-stat-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .summary-section {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+
+        .summary-section-title {
+            font-weight: bold;
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 1.1em;
+        }
+
+        .summary-buttons {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 20px;
+        }
+
+        .info-box {
+            background: #e3f2fd;
+            border-left: 4px solid #2196F3;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            font-size: 0.9em;
+            color: #0d47a1;
+        }
+
+        .info-box strong {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 1.1em;
+        }
+
+        /* Page Views */
+        .page-view {
+            display: none;
+        }
+
+        .page-view.active {
+            display: block;
+        }
+
+        /* Navigation Bar */
+        .nav-bar {
+            background: white;
+            border-radius: 12px;
+            padding: 15px 25px;
+            margin-bottom: 20px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .nav-btn {
+            padding: 10px 20px;
+            background: #f8f9fa;
+            border: 2px solid transparent;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .nav-btn:hover {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            transform: translateY(-2px);
+        }
+
+        .nav-btn.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-color: #ffd89b;
+        }
+
+        .nav-separator {
+            height: 30px;
+            width: 2px;
+            background: #ddd;
+        }
+
+        .back-to-menu-btn {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+            margin-left: auto;
+        }
+
+        .back-to-menu-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(240, 147, 251, 0.4);
+        }
+
+        /* Progress Bar */
+        .progress-container {
+            background: white;
+            border-radius: 12px;
+            padding: 15px 25px;
+            margin-bottom: 20px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            display: none;
+        }
+
+        .progress-container.active {
+            display: block;
+        }
+
+        .progress-info {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-weight: 600;
+            color: #667eea;
+        }
+
+        .progress-bar-bg {
+            width: 100%;
+            height: 20px;
+            background: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 10px;
+            transition: width 0.3s ease;
+            box-shadow: 0 2px 5px rgba(102, 126, 234, 0.3);
+        }
+
+        /* Full width cards for single algorithm view */
+        .grid-single {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .card-large {
+            min-height: 500px;
+        }
+    </style>
+</head>
+<body>
+    <!-- Menu Modal -->
+    <div class="modal-overlay" id="menuModal">
+        <div class="modal">
+            <button class="modal-close" onclick="closeMenu()" title="Close Menu">×</button>
+            <h2 class="modal-title">🔄 Select Synchronization Algorithm</h2>
+            <p class="modal-subtitle">Choose which algorithm(s) to demonstrate</p>
+            
+            <div class="menu-options">
+                <div class="menu-option selected" data-mode="1" onclick="selectMode(1)">
+                    <span class="option-icon">🌟</span>
+                    <div class="option-content">
+                        <div class="option-title">Run All Algorithms</div>
+                        <div class="option-description">Producer-Consumer + Reader-Writer + Dining Philosophers + Scheduler</div>
+                    </div>
+                </div>
+                
+                <div class="menu-option" data-mode="2" onclick="selectMode(2)">
+                    <span class="option-icon">📦</span>
+                    <div class="option-content">
+                        <div class="option-title">Producer-Consumer Only</div>
+                        <div class="option-description">Bounded buffer synchronization with producers and consumers</div>
+                    </div>
+                </div>
+                
+                <div class="menu-option" data-mode="3" onclick="selectMode(3)">
+                    <span class="option-icon">📖</span>
+                    <div class="option-content">
+                        <div class="option-title">Reader-Writer Only</div>
+                        <div class="option-description">Concurrent readers with exclusive writer access</div>
+                    </div>
+                </div>
+                
+                <div class="menu-option" data-mode="4" onclick="selectMode(4)">
+                    <span class="option-icon">🍽️</span>
+                    <div class="option-content">
+                        <div class="option-title">Dining Philosophers Only</div>
+                        <div class="option-description">Resource sharing with deadlock prevention</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <div class="settings-title">⚙️ Visualization Settings</div>
+                
+                <div class="setting-item">
+                    <label class="setting-label">
+                        Duration: <span class="value-display" id="durationValue">30</span> seconds
+                    </label>
+                    <input type="range" id="durationSlider" min="10" max="60" value="30" 
+                           oninput="updateDurationValue(this.value)">
+                </div>
+                
+                <div class="setting-item">
+                    <label class="setting-label">
+                        Update Delay: <span class="value-display" id="delayValue">100</span> ms
+                        <span style="font-size: 0.85em; color: #666;">(Higher = Slower, Better Visualization)</span>
+                    </label>
+                    <input type="range" id="delaySlider" min="50" max="500" step="50" value="100" 
+                           oninput="updateDelayValue(this.value)">
+                </div>
+            </div>
+
+            <div class="modal-buttons">
+                <button class="modal-btn modal-btn-primary" onclick="startSimulationFromMenu()">
+                    ▶ Start Simulation
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Modal -->
+    <div class="modal-overlay hidden" id="summaryModal">
+        <div class="summary-modal">
+            <button class="modal-close" onclick="closeSummary()" title="Close Summary">×</button>
+            <h2 class="summary-title">✅ Simulation Complete!</h2>
+            <p class="summary-subtitle">Here's a summary of your simulation results</p>
+            
+            <div class="summary-stats">
+                <div class="summary-stat-card">
+                    <div class="summary-stat-label">Total Duration</div>
+                    <div class="summary-stat-value" id="summaryDuration">30s</div>
+                </div>
+                <div class="summary-stat-card">
+                    <div class="summary-stat-label">Mode</div>
+                    <div class="summary-stat-value" id="summaryMode" style="font-size: 1.2em;">All</div>
+                </div>
+            </div>
+
+            <div class="summary-section" id="summaryProducerConsumer">
+                <div class="summary-section-title">📦 Producer-Consumer</div>
+                <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+                    <div>Produced: <strong id="summaryProduced">0</strong></div>
+                    <div>Consumed: <strong id="summaryConsumed">0</strong></div>
+                    <div>Final Buffer: <strong id="summaryBuffer">0</strong></div>
+                    <div>Page Faults: <strong id="summaryPageFaults">0</strong></div>
+                </div>
+            </div>
+
+            <div class="summary-section" id="summaryReaderWriter">
+                <div class="summary-section-title">📖 Reader-Writer</div>
+                <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+                    <div>Total Reads: <strong id="summaryReads">0</strong></div>
+                    <div>Total Writes: <strong id="summaryWrites">0</strong></div>
+                    <div>Final Data: <strong id="summaryData">0</strong></div>
+                </div>
+            </div>
+
+            <div class="summary-section" id="summaryPhilosophers">
+                <div class="summary-section-title">🍽️ Dining Philosophers</div>
+                <div id="summaryPhilosophersList"></div>
+            </div>
+
+            <div class="summary-section">
+                <div class="summary-section-title">👁️ System Supervisor</div>
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
+                    <div>Deadlocks: <strong id="summaryDeadlocks">0</strong></div>
+                    <div>Starvations: <strong id="summaryStarvations">0</strong></div>
+                    <div>Recoveries: <strong id="summaryRecoveries">0</strong></div>
+                </div>
+            </div>
+
+            <div class="summary-buttons">
+                <button class="modal-btn modal-btn-primary" onclick="backToMenuFromSummary()">
+                    🏠 Back to Menu
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <header>
+            <h1>🔄 OS Process Synchronization Demonstrator</h1>
+            <p class="subtitle">Real-time visualization of classic synchronization problems</p>
+            <div class="controls">
+                <button class="start-btn" id="startBtn" onclick="startSimulation()">
+                    ▶ Start Simulation
+                </button>
+                <button class="stop-btn" id="stopBtn" onclick="stopSimulation()" disabled>
+                    ⏹ Stop Simulation
+                </button>
+                <span>Status: <span id="status">Stopped</span>
+                    <span class="status-indicator status-stopped" id="statusIndicator"></span>
+                </span>
+            </div>
+        </header>
+
+        <!-- Navigation Bar (hidden initially) -->
+        <div class="nav-bar hidden" id="navBar">
+            <button class="nav-btn active" data-view="all" onclick="switchView('all')">🌟 All Algorithms</button>
+            <span class="nav-separator"></span>
+            <button class="nav-btn" data-view="producer-consumer" onclick="switchView('producer-consumer')">📦 Producer-Consumer</button>
+            <button class="nav-btn" data-view="reader-writer" onclick="switchView('reader-writer')">📖 Reader-Writer</button>
+            <button class="nav-btn" data-view="dining-philosophers" onclick="switchView('dining-philosophers')">🍽️ Dining Philosophers</button>
+            <button class="nav-btn back-to-menu-btn" onclick="backToMenu()">🏠 Back to Menu</button>
+        </div>
+
+        <!-- Progress Bar (hidden initially) -->
+        <div class="progress-container" id="progressContainer">
+            <div class="progress-info">
+                <span>Simulation Progress</span>
+                <span id="progressTime">0s / 30s</span>
+            </div>
+            <div class="progress-bar-bg">
+                <div class="progress-bar-fill" id="progressBarFill" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- All Algorithms View -->
+        <div class="page-view active" id="view-all">
+        <!-- All Algorithms View -->
+        <div class="page-view active" id="view-all">
+            <div class="grid">
+            <!-- Producer-Consumer Card -->
+            <div class="card" id="pc-card-all">
+                <div class="card-title">
+                    <span class="card-icon">📦</span>
+                    Producer-Consumer Problem
+                </div>
+                <div class="buffer-container" id="buffer">
+                    <!-- Buffer slots will be generated here -->
+                </div>
+                <div class="stats">
+                    <div class="stat-item">
+                        <div class="stat-label">Produced</div>
+                        <div class="stat-value" id="produced">0</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">Consumed</div>
+                        <div class="stat-value" id="consumed">0</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">Buffer Count</div>
+                        <div class="stat-value" id="bufferCount">0</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">Page Faults</div>
+                        <div class="stat-value" id="pageFaults">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Reader-Writer Card -->
+            <div class="card">
+                <div class="card-title">
+                    <span class="card-icon">📖</span>
+                    Reader-Writer Problem
+                </div>
+                <div class="shared-data">
+                    Shared Data: <span id="sharedData">0</span>
+                </div>
+                <div class="rw-container">
+                    <div class="readers">
+                        <h4>Readers</h4>
+                        <div id="readersList"></div>
+                    </div>
+                    <div class="writers">
+                        <h4>Writers</h4>
+                        <div id="writersList"></div>
+                    </div>
+                </div>
+                <div class="stats">
+                    <div class="stat-item">
+                        <div class="stat-label">Total Reads</div>
+                        <div class="stat-value" id="totalReads">0</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">Total Writes</div>
+                        <div class="stat-value" id="totalWrites">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dining Philosophers Card -->
+            <div class="card">
+                <div class="card-title">
+                    <span class="card-icon">🍽️</span>
+                    Dining Philosophers Problem
+                </div>
+                <div class="table-container" id="philosophersTable">
+                    <div class="table-center">Table</div>
+                    <!-- Philosophers will be positioned here -->
+                </div>
+                <div class="legend">
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: linear-gradient(135deg, #89f7fe 0%, #66a6ff 100%);"></div>
+                        <span>Thinking</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: linear-gradient(135deg, #ffd89b 0%, #ff6b6b 100%);"></div>
+                        <span>Hungry</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: linear-gradient(135deg, #a8e063 0%, #56ab2f 100%);"></div>
+                        <span>Eating</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Scheduler Card -->
+            <div class="card" id="scheduler-card" style="display: none;">
+                <div class="card-title">
+                    <span class="card-icon">⚙️</span>
+                    Round-Robin Scheduler
+                </div>
+                <div id="schedulerInfo">
+                    <div class="stat-item">
+                        <div class="stat-label">Current Process</div>
+                        <div style="font-size: 1.2em; color: #667eea; margin-top: 10px;" id="currentProcess">None</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Supervisor Card -->
+            <div class="card">
+                <div class="card-title">
+                    <span class="card-icon">👁️</span>
+                    System Supervisor
+                </div>
+                <div class="stats">
+                    <div class="stat-item">
+                        <div class="stat-label">⚠️ Deadlocks</div>
+                        <div class="stat-value" id="deadlocks">0</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">⏰ Starvations</div>
+                        <div class="stat-value" id="starvations">0</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">🔧 Recoveries</div>
+                        <div class="stat-value" id="recoveries">0</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Logs Panel -->
+        <div class="logs-panel">
+            <div style="font-weight: bold; margin-bottom: 10px; color: #667eea;">📋 Simulation Logs (Last 50)</div>
+            <div id="logs"></div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let isRunning = false;
+        let selectedMode = 1;  // Default: Run all
+        let simulationDuration = 30;  // Track duration
+        let simulationStartTime = null;  // Track start time
+        let progressInterval = null;  // Progress update interval
+        let lastStats = null;  // Store last stats for summary
+
+        // Menu functions
+        function selectMode(mode) {
+            selectedMode = mode;
+            document.querySelectorAll('.menu-option').forEach(opt => {
+                opt.classList.remove('selected');
+            });
+            document.querySelector(`[data-mode="${mode}"]`).classList.add('selected');
+        }
+
+        function updateDurationValue(value) {
+            document.getElementById('durationValue').textContent = value;
+        }
+
+        function updateDelayValue(value) {
+            document.getElementById('delayValue').textContent = value;
+        }
+
+        function startSimulationFromMenu() {
+            const duration = parseInt(document.getElementById('durationSlider').value);
+            const delay = parseInt(document.getElementById('delaySlider').value);
+            
+            // Store duration for progress tracking
+            simulationDuration = duration;
+            
+            // Hide/show scheduler card based on mode
+            const schedulerCard = document.getElementById('scheduler-card');
+            if (selectedMode === 1) {
+                // Mode 1: Run All - Show scheduler
+                schedulerCard.style.display = 'block';
+            } else {
+                // Modes 2-4: Single algorithm - Hide scheduler (doesn't run)
+                schedulerCard.style.display = 'none';
+            }
+            
+            // Hide modal
+            document.getElementById('menuModal').classList.add('hidden');
+            
+            // Start simulation with selected options
+            socket.emit('start_simulation', {
+                mode: selectedMode,
+                duration: duration,
+                delay: delay
+            });
+        }
+
+        function showMenu() {
+            document.getElementById('menuModal').classList.remove('hidden');
+        }
+
+        function closeMenu() {
+            document.getElementById('menuModal').classList.add('hidden');
+        }
+
+        function showSummary() {
+            if (!lastStats) return;
+            
+            // Get mode name
+            const modeNames = {
+                1: 'All',
+                2: 'P-C',
+                3: 'R-W',
+                4: 'D-P'
+            };
+            
+            // Update basic info
+            document.getElementById('summaryDuration').textContent = simulationDuration + 's';
+            document.getElementById('summaryMode').textContent = modeNames[selectedMode] || 'All';
+            
+            // Show/hide sections based on mode
+            document.getElementById('summaryProducerConsumer').style.display = 
+                (selectedMode === 1 || selectedMode === 2) ? 'block' : 'none';
+            document.getElementById('summaryReaderWriter').style.display = 
+                (selectedMode === 1 || selectedMode === 3) ? 'block' : 'none';
+            document.getElementById('summaryPhilosophers').style.display = 
+                (selectedMode === 1 || selectedMode === 4) ? 'block' : 'none';
+            
+            // Producer-Consumer stats
+            if (selectedMode === 1 || selectedMode === 2) {
+                document.getElementById('summaryProduced').textContent = lastStats.producer_consumer.produced;
+                document.getElementById('summaryConsumed').textContent = lastStats.producer_consumer.consumed;
+                document.getElementById('summaryBuffer').textContent = lastStats.producer_consumer.buffer_count;
+                document.getElementById('summaryPageFaults').textContent = lastStats.producer_consumer.page_faults;
+            }
+            
+            // Reader-Writer stats
+            if (selectedMode === 1 || selectedMode === 3) {
+                document.getElementById('summaryReads').textContent = lastStats.reader_writer.total_reads;
+                document.getElementById('summaryWrites').textContent = lastStats.reader_writer.total_writes;
+                document.getElementById('summaryData').textContent = lastStats.reader_writer.data;
+            }
+            
+            // Dining Philosophers stats
+            if (selectedMode === 1 || selectedMode === 4) {
+                const philList = document.getElementById('summaryPhilosophersList');
+                philList.innerHTML = '';
+                lastStats.dining_philosophers.philosophers.forEach((phil, i) => {
+                    const philDiv = document.createElement('div');
+                    philDiv.style.marginBottom = '5px';
+                    philDiv.innerHTML = `Philosopher ${i}: <strong>${phil.meals} meals</strong> (${phil.state})`;
+                    philList.appendChild(philDiv);
+                });
+            }
+            
+            // Supervisor stats
+            document.getElementById('summaryDeadlocks').textContent = lastStats.supervisor.deadlocks;
+            document.getElementById('summaryStarvations').textContent = lastStats.supervisor.starvations;
+            document.getElementById('summaryRecoveries').textContent = lastStats.supervisor.recoveries;
+            
+            // Show summary modal
+            document.getElementById('summaryModal').classList.remove('hidden');
+        }
+
+        function closeSummary() {
+            document.getElementById('summaryModal').classList.add('hidden');
+        }
+
+        function backToMenuFromSummary() {
+            closeSummary();
+            showMenu();
+        }
+
+        function updateProgress() {
+            if (!simulationStartTime) return;
+            
+            const now = Date.now();
+            const elapsed = Math.floor((now - simulationStartTime) / 1000);
+            const percentage = Math.min((elapsed / simulationDuration) * 100, 100);
+            
+            document.getElementById('progressBarFill').style.width = percentage + '%';
+            document.getElementById('progressTime').textContent = `${elapsed}s / ${simulationDuration}s`;
+            
+            // Stop simulation when time is up
+            if (elapsed >= simulationDuration) {
+                clearInterval(progressInterval);
+                progressInterval = null;
+                
+                // Trigger stop if simulation is still running
+                if (isRunning) {
+                    console.log('Duration complete - stopping simulation');
+                    stopSimulation();
+                }
+            }
+        }
+
+        function startProgressTracking() {
+            simulationStartTime = Date.now();
+            document.getElementById('progressContainer').classList.add('active');
+            document.getElementById('progressBarFill').style.width = '0%';
+            document.getElementById('progressTime').textContent = `0s / ${simulationDuration}s`;
+            
+            // Update progress every second
+            if (progressInterval) clearInterval(progressInterval);
+            progressInterval = setInterval(updateProgress, 1000);
+        }
+
+        function stopProgressTracking() {
+            if (progressInterval) {
+                clearInterval(progressInterval);
+                progressInterval = null;
+            }
+            document.getElementById('progressContainer').classList.remove('active');
+            simulationStartTime = null;
+        }
+
+        // Initialize buffer slots
+        function initBuffer() {
+            const bufferDiv = document.getElementById('buffer');
+            bufferDiv.innerHTML = '';
+            for (let i = 0; i < 5; i++) {
+                const slot = document.createElement('div');
+                slot.className = 'buffer-slot';
+                slot.id = `buffer-${i}`;
+                slot.textContent = '0';
+                bufferDiv.appendChild(slot);
+            }
+        }
+
+        // Initialize readers and writers
+        function initReadersWriters() {
+            const readersList = document.getElementById('readersList');
+            const writersList = document.getElementById('writersList');
+            
+            readersList.innerHTML = '';
+            writersList.innerHTML = '';
+            
+            for (let i = 0; i < 3; i++) {
+                const reader = document.createElement('div');
+                reader.className = 'entity';
+                reader.id = `reader-${i}`;
+                reader.innerHTML = `<span class="entity-icon">👤</span> Reader ${i}`;
+                readersList.appendChild(reader);
+            }
+            
+            for (let i = 0; i < 2; i++) {
+                const writer = document.createElement('div');
+                writer.className = 'entity';
+                writer.id = `writer-${i}`;
+                writer.innerHTML = `<span class="entity-icon">✍️</span> Writer ${i}`;
+                writersList.appendChild(writer);
+            }
+        }
+
+        // Initialize philosophers
+        function initPhilosophers() {
+            const table = document.getElementById('philosophersTable');
+            const positions = [
+                { top: '10px', left: '50%', transform: 'translateX(-50%)' },  // Top
+                { top: '30%', right: '20px' },  // Top-right
+                { bottom: '30%', right: '20px' },  // Bottom-right
+                { bottom: '30%', left: '20px' },  // Bottom-left
+                { top: '30%', left: '20px' }  // Top-left
+            ];
+            
+            const forkPositions = [
+                { top: '60px', left: '50%', transform: 'translateX(-50%)' },  // Top fork
+                { top: '35%', right: '70px' },  // Right-top fork
+                { bottom: '80px', right: '90px' },  // Right-bottom fork
+                { bottom: '80px', left: '90px' },  // Left-bottom fork
+                { top: '35%', left: '70px' }  // Left-top fork
+            ];
+            
+            for (let i = 0; i < 5; i++) {
+                const phil = document.createElement('div');
+                phil.className = 'philosopher thinking';
+                phil.id = `philosopher-${i}`;
+                phil.style.top = positions[i].top || 'auto';
+                phil.style.bottom = positions[i].bottom || 'auto';
+                phil.style.left = positions[i].left || 'auto';
+                phil.style.right = positions[i].right || 'auto';
+                if (positions[i].transform) phil.style.transform = positions[i].transform;
+                phil.innerHTML = `🤔<div class="philosopher-label">P${i} (0 meals)</div>`;
+                table.appendChild(phil);
+                
+                // Add forks
+                const fork = document.createElement('div');
+                fork.className = 'fork';
+                fork.id = `fork-${i}`;
+                fork.style.top = forkPositions[i].top || 'auto';
+                fork.style.bottom = forkPositions[i].bottom || 'auto';
+                fork.style.left = forkPositions[i].left || 'auto';
+                fork.style.right = forkPositions[i].right || 'auto';
+                if (forkPositions[i].transform) fork.style.transform = forkPositions[i].transform;
+                fork.textContent = '🍴';
+                table.appendChild(fork);
+            }
+        }
+
+        // Update display with new data
+        function updateDisplay(stats) {
+            // Producer-Consumer
+            document.getElementById('produced').textContent = stats.producer_consumer.produced;
+            document.getElementById('consumed').textContent = stats.producer_consumer.consumed;
+            document.getElementById('bufferCount').textContent = stats.producer_consumer.buffer_count;
+            document.getElementById('pageFaults').textContent = stats.producer_consumer.page_faults;
+            
+            // Reader-Writer
+            document.getElementById('sharedData').textContent = stats.reader_writer.data;
+            document.getElementById('totalReads').textContent = stats.reader_writer.total_reads;
+            document.getElementById('totalWrites').textContent = stats.reader_writer.total_writes;
+            
+            // Update reader states
+            for (let i = 0; i < 3; i++) {
+                const reader = document.getElementById(`reader-${i}`);
+                if (reader) {
+                    reader.className = stats.reader_writer.reader_states[i] === 'reading' ? 'entity active' : 'entity';
+                }
+            }
+            
+            // Update writer states
+            for (let i = 0; i < 2; i++) {
+                const writer = document.getElementById(`writer-${i}`);
+                if (writer) {
+                    writer.className = stats.reader_writer.writer_states[i] === 'writing' ? 'entity active' : 'entity';
+                }
+            }
+            
+            // Dining Philosophers
+            stats.dining_philosophers.philosophers.forEach((phil, i) => {
+                const philEl = document.getElementById(`philosopher-${i}`);
+                if (philEl) {
+                    philEl.className = `philosopher ${phil.state.toLowerCase()}`;
+                    let emoji = '🤔';
+                    if (phil.state === 'EATING') emoji = '🍝';
+                    else if (phil.state === 'HUNGRY') emoji = '😋';
+                    philEl.innerHTML = `${emoji}<div class="philosopher-label">P${i} (${phil.meals} meals)</div>`;
+                }
+            });
+            
+            // Scheduler
+            if (stats.scheduler.current_process) {
+                document.getElementById('currentProcess').textContent = 
+                    `${stats.scheduler.current_process.name} (${stats.scheduler.current_process.type})`;
+            } else {
+                document.getElementById('currentProcess').textContent = 'Waiting...';
+            }
+            
+            // Supervisor
+            document.getElementById('deadlocks').textContent = stats.supervisor.deadlocks;
+            document.getElementById('starvations').textContent = stats.supervisor.starvations;
+            document.getElementById('recoveries').textContent = stats.supervisor.recoveries;
+        }
+
+        // Add log entry
+        function addLog(log) {
+            const logsDiv = document.getElementById('logs');
+            const logEntry = document.createElement('div');
+            logEntry.className = 'log-entry';
+            
+            if (log.message.includes('DEADLOCK') || log.message.includes('ERROR')) {
+                logEntry.className += ' error';
+            } else if (log.message.includes('STARVATION') || log.message.includes('WARNING')) {
+                logEntry.className += ' warning';
+            }
+            
+            logEntry.textContent = `[${log.time}] ${log.message}`;
+            logsDiv.appendChild(logEntry);
+            
+            // Keep only last 50 logs
+            while (logsDiv.children.length > 50) {
+                logsDiv.removeChild(logsDiv.firstChild);
+            }
+            
+            // Auto-scroll to bottom
+            logsDiv.scrollTop = logsDiv.scrollHeight;
+        }
+
+        // Socket events
+        socket.on('connect', function() {
+            console.log('Connected to server');
+        });
+
+        socket.on('update', function(stats) {
+            lastStats = stats;  // Store stats for summary
+            updateDisplay(stats);
+        });
+
+        socket.on('simulation_started', function(data) {
+            isRunning = true;
+            document.getElementById('status').textContent = 'Running';
+            document.getElementById('statusIndicator').className = 'status-indicator status-running';
+            document.getElementById('startBtn').disabled = true;
+            document.getElementById('stopBtn').disabled = false;
+            
+            // Start progress tracking
+            startProgressTracking();
+            
+            // Show mode info
+            const modeNames = {
+                1: 'All Algorithms',
+                2: 'Producer-Consumer',
+                3: 'Reader-Writer',
+                4: 'Dining Philosophers'
+            };
+            console.log(`Simulation started: ${modeNames[data.mode]}, Duration: ${data.duration}s, Delay: ${data.delay}ms`);
+        });
+
+        socket.on('simulation_stopped', function() {
+            isRunning = false;
+            document.getElementById('status').textContent = 'Stopped';
+            document.getElementById('statusIndicator').className = 'status-indicator status-stopped';
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+            
+            // Stop progress tracking
+            stopProgressTracking();
+            
+            // Show summary instead of menu
+            setTimeout(showSummary, 500);
+        });
+
+        socket.on('error', function(data) {
+            alert('Error: ' + data.message);
+        });
+
+        // Periodically fetch logs
+        setInterval(function() {
+            if (isRunning) {
+                fetch('/api/logs')
+                    .then(response => response.json())
+                    .then(data => {
+                        // Only add new logs
+                        data.logs.forEach(log => {
+                            addLog(log);
+                        });
+                    });
+            }
+        }, 1000);
+
+        // Control functions
+        function startSimulation() {
+            // Show menu instead of starting directly
+            showMenu();
+        }
+
+        function stopSimulation() {
+            socket.emit('stop_simulation');
+        }
+
+        // View switching functions
+        function switchView(viewName) {
+            // Update navigation buttons
+            document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector(`[data-view="${viewName}"]`).classList.add('active');
+
+            // Hide/show cards based on view
+            const cards = document.querySelectorAll('.card');
+            const schedulerCard = document.getElementById('scheduler-card');
+            
+            if (viewName === 'all') {
+                // Show all cards including scheduler (only in mode 1)
+                cards.forEach(card => card.style.display = 'block');
+                // Scheduler only shows if running mode 1
+                if (selectedMode === 1) {
+                    schedulerCard.style.display = 'block';
+                }
+                document.querySelector('.grid').style.gridTemplateColumns = 'repeat(auto-fit, minmax(400px, 1fr))';
+            } else if (viewName === 'producer-consumer') {
+                // Show only Producer-Consumer and supervisor (NO scheduler)
+                cards.forEach(card => {
+                    if (card.id === 'pc-card-all' || card.querySelector('.card-icon')?.textContent === '📦' || 
+                        card.querySelector('.card-icon')?.textContent === '👁️') {
+                        card.style.display = 'block';
+                    } else {
+                        card.style.display = 'none';
+                    }
+                });
+                schedulerCard.style.display = 'none';
+                document.querySelector('.grid').style.gridTemplateColumns = '1fr';
+            } else if (viewName === 'reader-writer') {
+                // Show only Reader-Writer and supervisor (NO scheduler)
+                cards.forEach(card => {
+                    if (card.querySelector('.card-icon')?.textContent === '📖' || 
+                        card.querySelector('.card-icon')?.textContent === '👁️') {
+                        card.style.display = 'block';
+                    } else {
+                        card.style.display = 'none';
+                    }
+                });
+                schedulerCard.style.display = 'none';
+                document.querySelector('.grid').style.gridTemplateColumns = '1fr';
+            } else if (viewName === 'dining-philosophers') {
+                // Show only Dining Philosophers and supervisor (NO scheduler)
+                cards.forEach(card => {
+                    if (card.querySelector('.card-icon')?.textContent === '🍽️' || 
+                        card.querySelector('.card-icon')?.textContent === '👁️') {
+                        card.style.display = 'block';
+                    } else {
+                        card.style.display = 'none';
+                    }
+                });
+                schedulerCard.style.display = 'none';
+                document.querySelector('.grid').style.gridTemplateColumns = '1fr';
+            }
+        }
+
+        function backToMenu() {
+            // Stop current simulation
+            if (isRunning) {
+                stopSimulation();
+            }
+            // Stop progress tracking
+            stopProgressTracking();
+            // Hide navigation bar
+            document.getElementById('navBar').classList.add('hidden');
+            // Show menu
+            setTimeout(showMenu, 500);
+        }
+
+        // Update startSimulationFromMenu to show nav bar
+        const originalStartFromMenu = startSimulationFromMenu;
+        startSimulationFromMenu = function() {
+            // Show navigation bar based on mode
+            if (selectedMode !== 5) {  // If not exit
+                document.getElementById('navBar').classList.remove('hidden');
+                
+                // Set initial view based on selected mode
+                let viewName = 'all';
+                if (selectedMode === 2) viewName = 'producer-consumer';
+                else if (selectedMode === 3) viewName = 'reader-writer';
+                else if (selectedMode === 4) viewName = 'dining-philosophers';
+                
+                // Switch to the appropriate view
+                setTimeout(() => switchView(viewName), 100);
+            }
+            
+            // Call original function
+            originalStartFromMenu();
+        };
+
+        // Initialize on page load
+        window.onload = function() {
+            initBuffer();
+            initReadersWriters();
+            initPhilosophers();
+        };
+    </script>
+</body>
+</html>

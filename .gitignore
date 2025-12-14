@@ -1,0 +1,50 @@
+# .gitignore for OS Process Synchronization Project
+
+# Build artifacts
+build/
+*.o
+*.out
+*.exe
+os_sync_simulator
+
+# Log files
+logs/*.log
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Compilation database
+compile_commands.json
+
+# Debug files
+*.dSYM/
+*.su
+*.idb
+*.pdb
+
+# Core dumps
+core
+core.*
+
+# Temporary files
+*.tmp
+*.temp
+
+# Backup files
+*.bak
+*~
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Documentation builds
+*.pdf
+*.aux
+*.log
+*.toc
